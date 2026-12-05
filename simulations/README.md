@@ -1,5 +1,40 @@
 # Simulation study
 
+## Final Manuscript Plots
+
+After extracting the processed-data archive into the release root:
+
+```r
+Sys.setenv(HICBZIP_ROOT = normalizePath(".", winslash = "/"))
+rmarkdown::render("simulations/compare_sim3_ten_chr_261004.Rmd")
+```
+
+Requires `rmarkdown`, `tidyverse`, and `gridExtra`. The notebook loads
+`data/processed/simulation/muS_combined_plot_both_fasthigashi_260613.RData`
+and writes `results/simulation/manuscript_figures/`. Override these with
+`HICBZIP_SIM_FIGURE_INPUT` and `HICBZIP_SIM_FIGURE_OUTPUT`. Plotting helpers
+are in `_common/`; settings and plotting calculations match the final source.
+Use the normalized heatmap candidate for Figure 2.
+
+For the four supplementary theta diagnostic plots, use the base-R script:
+
+```sh
+Rscript simulations/plot_theta_diagnostics.R /path/to/results/chr1_rho0.4 /path/to/plots
+```
+
+Supply saved `N_GS/candidate_draws_postwarmup.rds`, both methods'
+`parameter_diagnostics.csv`, and the N(M) files
+`candidate_draws_pair0726_postwarmup.rds`,
+`candidate_draws_pair1042_postwarmup.rds`, and
+`candidate_draws_pair0001_postwarmup.rds` under `N_M/`.
+These are cell-1 observed-positive, dropout-zero, and structural-zero examples.
+The script exports trace, cumulative mean, density, and autocorrelation PDFs
+and PNGs, with R-hat and bulk/tail ESS in the accompanying CSV. Draws are not
+included in the software or data ZIP; posterior means alone cannot generate
+these plots. No MCMC is run by this plotting script.
+
+## Analysis Workflow
+
 Ordered public workflow:
 
 0. To regenerate processed simulation inputs from raw indexed-contact files:
@@ -38,7 +73,7 @@ g++ -o scl scl.cpp
 The manuscript workflow uses:
 
 ```bash
-SCL_BIN=/path/to/SCL1.0_source_code/scripts/scl bash simulation/01_run_scl_for_simulation.sh
+SCL_BIN=/path/to/SCL1.0_source_code/scripts/scl bash simulations/01_run_scl_for_simulation.sh
 ```
 
 The SCL source/executable record and hashes are stored in `environment/scl_source_record.txt`.

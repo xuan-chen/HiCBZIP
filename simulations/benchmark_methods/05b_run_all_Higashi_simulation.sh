@@ -15,5 +15,5 @@ for run_dir in "${RUNS_ROOT}"/chr*_cov*; do
     continue
   fi
   echo "run Higashi: ${run_name}"
-  python simulation/benchmark_methods/05_run_Higashi_simulation.py --run_dir "${run_dir}" > "${log_file}" 2>&1
+  python simulations/benchmark_methods/05_run_Higashi_simulation.py --run_dir "${run_dir}" > "${log_file}" 2>&1
 done
