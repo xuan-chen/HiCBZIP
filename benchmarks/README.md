@@ -2,7 +2,7 @@
 
 This directory gives a top-level provenance summary for benchmark methods used in the HiCBZIP manuscript. Study-specific command workflows are stored with the corresponding study folder:
 
-- `simulation/benchmark_methods/`
+- `simulations/benchmark_methods/`
 - `real_data_NPC_chrX/benchmark_methods/`
 - `real_data_SCORE_oocyte_zygote/benchmark_methods/`
 

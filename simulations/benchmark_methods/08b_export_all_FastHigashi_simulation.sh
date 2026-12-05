@@ -19,5 +19,5 @@ for run_dir in "${RUNS_ROOT}"/chr*_cov*; do
     continue
   fi
   echo "export Fast-Higashi: ${run_name}"
-  python simulation/benchmark_methods/08_export_FastHigashi_simulation.py --run_dir "${run_dir}" > "${log_file}" 2>&1
+  python simulations/benchmark_methods/08_export_FastHigashi_simulation.py --run_dir "${run_dir}" > "${log_file}" 2>&1
 done

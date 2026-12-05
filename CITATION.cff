@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "Please cite this software when using HiCBZIP in your work."
+type: software
+title: "HiCBZIP: Bayesian Zero-Inflated Imputation for Sparse Single-Cell Hi-C Data"
+authors:
+  - family-names: Chen
+    given-names: Xuan
+  - family-names: Wang
+    given-names: Zheng
+  - family-names: Ishwaran
+    given-names: Hemant
+repository-code: "https://github.com/xuan-chen/HiCBZIP"
+license: MIT

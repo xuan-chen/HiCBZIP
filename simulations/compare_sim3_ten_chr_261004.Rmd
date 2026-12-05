@@ -1,0 +1,1223 @@
+---
+title: "Simulation manuscript figures"
+output: html_document
+date: "2026-10-04"
+---
+
+This plotting-only notebook starts from the final saved simulation object. It
+does not rerun imputation, reconstruct method outputs, or overwrite the source
+analysis files.
+
+```{r setup, message=FALSE, warning=FALSE}
+rm(list = ls())
+
+library(tidyverse)
+library(gridExtra)
+
+root_dir <- Sys.getenv("HICBZIP_ROOT", unset = normalizePath("..", winslash = "/"))
+knitr::opts_knit$set(root.dir = root_dir)
+
+functions_file <- file.path(root_dir, "_common", "final_plotting_helpers.R")
+input_file <- Sys.getenv("HICBZIP_SIM_FIGURE_INPUT", unset = file.path(
+  root_dir, "data/processed/simulation/muS_combined_plot_both_fasthigashi_260613.RData"
+))
+output_dir <- Sys.getenv("HICBZIP_SIM_FIGURE_OUTPUT", unset = file.path(
+  root_dir, "results/simulation/manuscript_figures"
+))
+
+source(functions_file)
+
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+load(input_file)
+
+required_objects <- c(
+  "all_models_unified", "MSE_row_df", "MSE_overall_df", "scc_all",
+  "mse_IS", "IS_true", "IS_long", "ari_df", "true_by_chr", "region_info",
+  "lambda_list", "resolution"
+)
+missing_objects <- setdiff(required_objects, ls())
+if (length(missing_objects) > 0) {
+  stop("Missing required objects: ", paste(missing_objects, collapse = ", "))
+}
+
+# The June comparison object contains the selected RWR plus coverage-dependent
+# convolution Fast-Higashi analysis. Drop any earlier baseline Fast-Higashi
+# rows if they are present so each method appears exactly once.
+all_models_unified <- all_models_unified %>%
+  filter(as.character(model) != "Fast-Higashi")
+MSE_overall_df <- MSE_overall_df %>%
+  filter(as.character(model) != "Fast-Higashi(scaled)")
+scc_all <- scc_all %>%
+  filter(as.character(method) != "Fast-Higashi")
+
+# The saved object used lambda_list as an internal name. These values are the
+# capture-efficiency parameter rho in the manuscript.
+rho_levels <- as.character(lambda_list)
+
+save_plot <- function(plot_object, filename, width, height, dpi = 600) {
+  ggsave(
+    filename = file.path(output_dir, paste0(filename, ".png")),
+    plot = plot_object,
+    width = width,
+    height = height,
+    dpi = dpi,
+    bg = "white",
+    limitsize = FALSE
+  )
+  ggsave(
+    filename = file.path(output_dir, paste0(filename, ".pdf")),
+    plot = plot_object,
+    width = width,
+    height = height,
+    bg = "white",
+    limitsize = FALSE
+  )
+}
+```
+
+# Display settings
+
+```{r display-settings}
+normalize_method <- function(x) {
+  recode(
+    as.character(x),
+    "Fast-Higashi(RWR+cov-conv)" = "Fast-Higashi",
+    "Fast-Higashi(RWR+cov-conv)(scaled)" = "Fast-Higashi",
+    "Higashi(scaled)" = "Higashi",
+    "scHiCluster(scaled)" = "scHiCluster",
+    .default = as.character(x)
+  )
+}
+
+method_levels <- c(
+  "HiCBZIP-GB(NB)",
+  "HiCBZIP-N(GS)",
+  "HiCBZIP-N(M)",
+  "HiCImpute",
+  "scHiCluster",
+  "Higashi",
+  "Fast-Higashi"
+)
+
+# Fixed offsets prevent the remaining methods from being recentered when one
+# method has an unavailable or undefined value at a particular rho setting.
+method_offsets <- setNames(
+  seq(-0.30, 0.30, length.out = length(method_levels)),
+  method_levels
+)
+metric_mark_width <- 0.075
+
+heatmap_levels <- c("Truth", "Simulated (Raw)", method_levels)
+
+method_colors <- c(
+  "HiCBZIP-GB(NB)" = "#D1495B",
+  "HiCBZIP-N(GS)"  = "#E9C46A",
+  "HiCBZIP-N(M)"   = "#F4A261",
+  "HiCImpute"      = "#9AA44D",
+  "scHiCluster"    = "#4C78A8",
+  "Higashi"        = "#7E57C2",
+  "Fast-Higashi"   = "#B279C8"
+)
+
+theme_complete <- function(base_size = 11) {
+  theme_classic(base_size = base_size) +
+    theme(
+      legend.position = "right",
+      legend.title = element_blank(),
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      strip.background = element_rect(fill = "grey95", color = NA),
+      plot.title = element_text(face = "bold", size = base_size + 1)
+    )
+}
+
+add_method_colors <- function(plot_object) {
+  plot_object +
+    scale_fill_manual(values = method_colors, drop = TRUE) +
+    scale_color_manual(values = method_colors, drop = TRUE)
+}
+```
+
+# Plotting tables
+
+The saved SMSE and SCC tables are used together with the saved output matrices.
+An output matrix with no finite values or with all finite values equal to zero
+is treated as a failed method run, so all metrics for that method and setting
+remain `NA` and appear as gaps. Insulation-score correlations are recalculated
+from the saved matrices because the exploratory notebook replaced undefined
+correlations with zero.
+
+```{r plotting-tables}
+matrix_status <- all_models_unified %>%
+  transmute(
+    method_key = normalize_method(model),
+    chr_key = as.character(chr),
+    coverage_key = as.character(coverage),
+    failed_output = map_lgl(muS, function(matrix_i) {
+      finite_values <- as.numeric(matrix_i)
+      finite_values <- finite_values[is.finite(finite_values)]
+      length(finite_values) == 0 || all(finite_values == 0)
+    })
+  ) %>%
+  group_by(method_key, chr_key, coverage_key) %>%
+  summarise(failed_output = any(failed_output), .groups = "drop")
+
+write_csv(
+  matrix_status,
+  file.path(output_dir, "simulation_output_status_261004.csv")
+)
+
+smse_plot_data <- MSE_overall_df %>%
+  mutate(
+    method_key = normalize_method(model),
+    chr_key = as.character(chr),
+    coverage_key = as.character(coverage)
+  ) %>%
+  left_join(
+    matrix_status,
+    by = c("method_key", "chr_key", "coverage_key")
+  )
+
+if (any(is.na(smse_plot_data$failed_output))) {
+  stop("At least one SMSE row could not be matched to a saved output matrix.")
+}
+
+smse_plot_data <- smse_plot_data %>%
+  mutate(
+    SMSE_overall = if_else(failed_output, NA_real_, as.numeric(SMSE_overall)),
+    method = factor(method_key, levels = method_levels),
+    coverage = factor(coverage_key, levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(coverage) +
+      unname(method_offsets[as.character(method)])
+  ) %>%
+  filter(!is.na(method))
+
+scc_plot_data <- scc_all %>%
+  mutate(
+    method_key = normalize_method(method),
+    chr_key = as.character(chr),
+    coverage_key = as.character(coverage)
+  ) %>%
+  left_join(
+    matrix_status,
+    by = c("method_key", "chr_key", "coverage_key")
+  )
+
+if (any(is.na(scc_plot_data$failed_output))) {
+  stop("At least one SCC row could not be matched to a saved output matrix.")
+}
+
+scc_plot_data <- scc_plot_data %>%
+  mutate(
+    SCC = if_else(failed_output, NA_real_, as.numeric(SCC)),
+    method_display = factor(method_key, levels = method_levels),
+    coverage = factor(coverage_key, levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(coverage) +
+      unname(method_offsets[as.character(method_display)])
+  ) %>%
+  filter(!is.na(method_display))
+
+is_results <- vector("list", nrow(all_models_unified))
+
+for (i in seq_len(nrow(all_models_unified))) {
+  row_i <- all_models_unified[i, ]
+  model_i <- as.character(row_i$model)
+  chr_i <- as.character(row_i$chr)
+  coverage_i <- as.character(row_i$coverage)
+  imputed_i <- row_i$muS[[1]]
+  truth_i <- true_by_chr[[chr_i]]
+
+  if (is.null(truth_i)) next
+
+  finite_values_i <- as.numeric(imputed_i)
+  finite_values_i <- finite_values_i[is.finite(finite_values_i)]
+  failed_output_i <- length(finite_values_i) == 0 || all(finite_values_i == 0)
+
+  if (failed_output_i) {
+    is_i <- rep(NA_real_, ncol(imputed_i))
+  } else {
+    is_i <- tryCatch(
+      get_IS_cor(
+        truth_i,
+        imputed_i,
+        n_cell = ncol(imputed_i),
+        win_size = 5,
+        resolution = resolution
+      ),
+      error = function(e) rep(NA_real_, ncol(imputed_i))
+    )
+  }
+
+  is_results[[i]] <- tibble(
+    model = model_i,
+    chr = as.numeric(chr_i),
+    coverage = coverage_i,
+    cell = seq_len(ncol(imputed_i)),
+    IS = as.numeric(is_i)
+  )
+}
+
+is_plot_data <- bind_rows(is_results) %>%
+  mutate(
+    method = factor(normalize_method(model), levels = method_levels),
+    coverage = factor(as.character(coverage), levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(coverage) +
+      unname(method_offsets[as.character(method)])
+  ) %>%
+  filter(!is.na(method)) %>%
+  left_join(region_info %>% select(chr, facet_label), by = "chr")
+
+stopifnot(
+  nlevels(smse_plot_data$coverage) == length(rho_levels),
+  nlevels(scc_plot_data$coverage) == length(rho_levels),
+  nlevels(is_plot_data$coverage) == length(rho_levels)
+)
+
+for (method_i in method_levels) {
+  if (!method_i %in% as.character(smse_plot_data$method)) {
+    stop("SMSE table is missing method: ", method_i)
+  }
+  if (!method_i %in% as.character(scc_plot_data$method_display)) {
+    stop("SCC table is missing method: ", method_i)
+  }
+  if (!method_i %in% as.character(is_plot_data$method)) {
+    stop("Insulation-score table is missing method: ", method_i)
+  }
+}
+```
+
+# Complete ten-window supplementary plots
+
+```{r complete-plots}
+p_complete_smse <- ggplot(
+  smse_plot_data,
+  aes(x = x_position, y = SMSE_overall, fill = method, color = method)
+) +
+  geom_col(
+    width = metric_mark_width,
+    linewidth = 0.2,
+    na.rm = TRUE
+  ) +
+  facet_wrap(~facet_label, ncol = 5, scales = "fixed") +
+  scale_y_log10() +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.3) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = "Overall SMSE",
+    title = "(a) Overall SMSE"
+  ) +
+  theme_complete()
+p_complete_smse <- add_method_colors(p_complete_smse)
+
+p_complete_scc <- ggplot(
+  scc_plot_data,
+  aes(
+    x = x_position,
+    y = SCC,
+    fill = method_display,
+    color = method_display,
+    group = interaction(coverage, method_display, drop = TRUE)
+  )
+) +
+  geom_boxplot(
+    outlier.size = 0.2,
+    width = metric_mark_width,
+    linewidth = 0.2,
+    na.rm = TRUE
+  ) +
+  facet_wrap(~facet_label, ncol = 5, scales = "fixed") +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = "SCC",
+    title = "(b) SCC"
+  ) +
+  theme_complete()
+p_complete_scc <- add_method_colors(p_complete_scc)
+
+p_complete_is <- ggplot(
+  is_plot_data,
+  aes(
+    x = x_position,
+    y = IS,
+    fill = method,
+    color = method,
+    group = interaction(coverage, method, drop = TRUE)
+  )
+) +
+  geom_boxplot(
+    outlier.size = 0.2,
+    width = metric_mark_width,
+    linewidth = 0.2,
+    na.rm = TRUE
+  ) +
+  facet_wrap(~facet_label, ncol = 5, scales = "fixed") +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = "Insulation-score correlation",
+    title = "(c) Insulation-score correlation"
+  ) +
+  theme_complete()
+p_complete_is <- add_method_colors(p_complete_is)
+
+save_plot(
+  p_complete_smse,
+  "supp_simulation_SMSE_ten_windows_rho_261004",
+  width = 10,
+  height = 4
+)
+save_plot(
+  p_complete_scc,
+  "supp_simulation_SCC_ten_windows_rho_261004",
+  width = 10,
+  height = 4
+)
+save_plot(
+  p_complete_is,
+  "supp_simulation_IS_ten_windows_rho_261004",
+  width = 10,
+  height = 4
+)
+
+p_complete_all <- arrangeGrob(
+  p_complete_smse + theme(legend.position = "none"),
+  p_complete_scc + theme(legend.position = "none"),
+  p_complete_is +
+    theme(
+      legend.position = "bottom",
+      legend.direction = "horizontal",
+      legend.text = element_text(size = 9)
+    ) +
+    guides(
+      fill = guide_legend(nrow = 2, byrow = TRUE),
+      color = guide_legend(nrow = 2, byrow = TRUE)
+    ),
+  ncol = 1,
+  heights = c(1, 1, 1.15)
+)
+
+save_plot(
+  p_complete_all,
+  "supp_simulation_complete_ten_windows_rho_261004",
+  width = 10,
+  height = 11.33
+)
+```
+
+# Compact chromosome 1 metric component
+
+This component is exported separately from the heatmaps so that their relative
+widths can be adjusted later in LaTeX.
+
+```{r chr1-metrics}
+p_chr1_smse <- smse_plot_data %>%
+  filter(chr == 1) %>%
+  ggplot(aes(x = x_position, y = SMSE_overall, fill = method, color = method)) +
+  geom_col(
+    width = metric_mark_width,
+    linewidth = 0.15,
+    na.rm = TRUE
+  ) +
+  scale_y_log10() +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.25) +
+  labs(x = NULL, y = "Overall SMSE", title = "(b) Overall SMSE") +
+  theme_classic(base_size = 8) +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    plot.title = element_text(
+      face = "bold",
+      size = 9,
+      margin = margin(b = 10)
+    )
+  )
+p_chr1_smse <- add_method_colors(p_chr1_smse)
+
+p_chr1_scc <- scc_plot_data %>%
+  filter(chr == 1) %>%
+  ggplot(aes(
+    x = x_position,
+    y = SCC,
+    fill = method_display,
+    color = method_display,
+    group = interaction(coverage, method_display, drop = TRUE)
+  )) +
+  geom_boxplot(
+    outlier.size = 0.15,
+    width = metric_mark_width,
+    linewidth = 0.18,
+    na.rm = TRUE
+  ) +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  labs(x = NULL, y = "SCC", title = "(c) SCC") +
+  theme_classic(base_size = 8) +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank(),
+    plot.title = element_text(
+      face = "bold",
+      size = 9,
+      margin = margin(b = 10)
+    )
+  )
+p_chr1_scc <- add_method_colors(p_chr1_scc)
+
+p_chr1_is <- is_plot_data %>%
+  filter(chr == 1) %>%
+  ggplot(aes(
+    x = x_position,
+    y = IS,
+    fill = method,
+    color = method,
+    group = interaction(coverage, method, drop = TRUE)
+  )) +
+  geom_boxplot(
+    outlier.size = 0.15,
+    width = metric_mark_width,
+    linewidth = 0.18,
+    na.rm = TRUE
+  ) +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = "Insulation-score correlation",
+    title = "(d) Insulation-score correlation"
+  ) +
+  theme_classic(base_size = 8) +
+  theme(
+    legend.position = "bottom",
+    legend.title = element_blank(),
+    legend.direction = "horizontal",
+    legend.text = element_text(size = 5.6),
+    legend.key.width = grid::unit(0.16, "in"),
+    legend.key.height = grid::unit(0.11, "in"),
+    legend.spacing.x = grid::unit(0.025, "in"),
+    legend.spacing.y = grid::unit(0.015, "in"),
+    legend.margin = margin(0, 0, 0, 0),
+    legend.box.spacing = grid::unit(0.02, "in"),
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(
+      face = "bold",
+      size = 9,
+      margin = margin(b = 10)
+    )
+  ) +
+  guides(
+    fill = guide_legend(nrow = 2, byrow = TRUE),
+    color = guide_legend(nrow = 2, byrow = TRUE)
+  )
+p_chr1_is <- add_method_colors(p_chr1_is)
+
+extract_nonempty_legend <- function(plot_object) {
+  plot_grob <- ggplotGrob(plot_object)
+  legend_indices <- which(grepl("^guide-box", plot_grob$layout$name))
+  legend_grobs <- plot_grob$grobs[legend_indices]
+  legend_grobs <- Filter(
+    function(grob_i) !inherits(grob_i, "zeroGrob"),
+    legend_grobs
+  )
+  if (length(legend_grobs) == 0) stop("Unable to extract the method legend.")
+  legend_grobs[[1]]
+}
+
+method_legend <- extract_nonempty_legend(p_chr1_is)
+
+# Equalize the complete gtable widths so the three plotting regions have the
+# same left and right boundaries despite different y-axis labels.
+metric_grobs <- lapply(
+  list(
+    p_chr1_smse + theme(legend.position = "none"),
+    p_chr1_scc + theme(legend.position = "none"),
+    p_chr1_is + theme(legend.position = "none")
+  ),
+  ggplotGrob
+)
+aligned_widths <- do.call(
+  grid::unit.pmax,
+  lapply(metric_grobs, function(grob_i) grob_i$widths)
+)
+metric_grobs <- lapply(metric_grobs, function(grob_i) {
+  grob_i$widths <- aligned_widths
+  grob_i
+})
+
+metric_stack <- arrangeGrob(
+  grobs = metric_grobs,
+  ncol = 1,
+  heights = c(1, 1, 1)
+)
+
+p_chr1_metrics <- arrangeGrob(
+  metric_stack,
+  method_legend,
+  ncol = 1,
+  heights = c(1, 0.05)
+)
+
+save_plot(
+  p_chr1_metrics,
+  "main_simulation_chr1_metrics_rho_261004",
+  width = 4.6,
+  height = 5.4
+)
+```
+
+# Additional simulation figures for the supplement
+
+The row-wise and insulation-score SMSE figures use capture efficiency rho and
+the same fixed method positions and failed-output rule as the main simulation
+metrics. The three insulation-profile examples use descriptive axis labels and
+a fixed legend order.
+
+```{r supplementary-smse-data}
+row_smse_plot_data <- MSE_row_df %>%
+  filter(as.character(model) != "Fast-Higashi(scaled)") %>%
+  mutate(
+    method_key = normalize_method(model),
+    chr_key = as.character(chr),
+    coverage_key = as.character(coverage)
+  ) %>%
+  left_join(
+    matrix_status,
+    by = c("method_key", "chr_key", "coverage_key")
+  )
+
+is_smse_plot_data <- mse_IS %>%
+  filter(as.character(model) != "Fast-Higashi") %>%
+  mutate(
+    method_key = normalize_method(model),
+    chr_key = as.character(chr),
+    coverage_key = as.character(coverage)
+  ) %>%
+  left_join(
+    matrix_status,
+    by = c("method_key", "chr_key", "coverage_key")
+  )
+
+if (any(is.na(row_smse_plot_data$failed_output))) {
+  stop("At least one row-wise SMSE row could not be matched to an output matrix.")
+}
+if (any(is.na(is_smse_plot_data$failed_output))) {
+  stop("At least one insulation-score SMSE row could not be matched to an output matrix.")
+}
+
+row_smse_plot_data <- row_smse_plot_data %>%
+  mutate(
+    SMSE = if_else(failed_output, NA_real_, as.numeric(SMSE)),
+    method = factor(method_key, levels = method_levels),
+    coverage = factor(coverage_key, levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(coverage) +
+      unname(method_offsets[as.character(method)])
+  ) %>%
+  filter(!is.na(method)) %>%
+  select(-any_of("facet_label")) %>%
+  left_join(region_info %>% select(chr, facet_label), by = "chr")
+
+is_smse_plot_data <- is_smse_plot_data %>%
+  mutate(
+    sMSE = if_else(failed_output, NA_real_, as.numeric(sMSE)),
+    method = factor(method_key, levels = method_levels),
+    coverage = factor(coverage_key, levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(coverage) +
+      unname(method_offsets[as.character(method)])
+  ) %>%
+  filter(!is.na(method)) %>%
+  select(-any_of("facet_label")) %>%
+  left_join(region_info %>% select(chr, facet_label), by = "chr")
+```
+
+```{r supplementary-smse-plots, fig.width=15, fig.height=6}
+p_row_smse <- ggplot(
+  row_smse_plot_data,
+  aes(
+    x = x_position,
+    y = SMSE,
+    fill = method,
+    color = method,
+    group = interaction(coverage, method, drop = TRUE)
+  )
+) +
+  geom_boxplot(
+    outlier.shape = NA,
+    width = metric_mark_width,
+    linewidth = 0.25,
+    na.rm = TRUE
+  ) +
+  facet_wrap(~facet_label, ncol = 5, scales = "fixed") +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  scale_y_log10() +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.25) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = "Row-wise SMSE",
+    title = "Row-wise SMSE of estimated interaction intensity"
+  ) +
+  theme_complete(base_size = 11) +
+  theme(
+    legend.text = element_text(size = 9),
+    plot.title = element_text(face = "bold", size = 12)
+  )
+p_row_smse <- add_method_colors(p_row_smse)
+
+p_is_smse <- ggplot(
+  is_smse_plot_data,
+  aes(
+    x = x_position,
+    y = sMSE,
+    fill = method,
+    color = method,
+    group = interaction(coverage, method, drop = TRUE)
+  )
+) +
+  geom_boxplot(
+    outlier.shape = NA,
+    width = metric_mark_width,
+    linewidth = 0.25,
+    na.rm = TRUE
+  ) +
+  facet_wrap(~facet_label, ncol = 5, scales = "fixed") +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_levels
+  ) +
+  scale_y_log10() +
+  coord_cartesian(ylim = c(0.1, 100)) +
+  geom_hline(yintercept = 1, linetype = "dashed", linewidth = 0.25) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = "Insulation-score SMSE",
+    title = "SMSE of insulation-score profiles"
+  ) +
+  theme_complete(base_size = 11) +
+  theme(
+    legend.text = element_text(size = 9),
+    plot.title = element_text(face = "bold", size = 12)
+  )
+p_is_smse <- add_method_colors(p_is_smse)
+
+save_plot(
+  p_row_smse,
+  "supp_simulation_row_SMSE_ten_windows_rho_261004",
+  width = 10,
+  height = 4
+)
+save_plot(
+  p_is_smse,
+  "supp_simulation_IS_SMSE_ten_windows_rho_261004",
+  width = 10,
+  height = 4
+)
+```
+
+```{r supplementary-is-profiles}
+profile_levels <- c("Truth", "Simulated (Raw)", method_levels)
+profile_colors <- c(
+  "Truth" = "#2A9D8F",
+  "Simulated (Raw)" = "#9E9E9E",
+  method_colors
+)
+profile_linetypes <- c(
+  "Truth" = "solid",
+  "Simulated (Raw)" = "solid",
+  setNames(rep("dashed", length(method_levels)), method_levels)
+)
+
+is_long_profiles <- IS_long %>%
+  filter(as.character(model) != "Fast-Higashi") %>%
+  mutate(model_display = normalize_method(model))
+
+plot_is_profile <- function(chr_id, coverage_id, cell_id = 1) {
+  profile_data <- bind_rows(
+    IS_true %>%
+      filter(cell == cell_id, chr == chr_id) %>%
+      mutate(model_display = "Truth"),
+    is_long_profiles %>%
+      filter(
+        cell == cell_id,
+        chr == chr_id,
+        as.character(coverage) == as.character(coverage_id)
+      )
+  ) %>%
+    transmute(
+      bin_index,
+      IS_prime,
+      model_display = factor(model_display, levels = profile_levels)
+    ) %>%
+    filter(!is.na(model_display))
+
+  y_limits <- range(profile_data$IS_prime, finite = TRUE)
+
+  ggplot(
+    profile_data,
+    aes(
+      x = bin_index,
+      y = IS_prime,
+      color = model_display,
+      linetype = model_display
+    )
+  ) +
+    geom_line(linewidth = 0.65) +
+    scale_color_manual(
+      values = profile_colors,
+      breaks = profile_levels,
+      drop = TRUE,
+      name = NULL
+    ) +
+    scale_linetype_manual(
+      values = profile_linetypes,
+      breaks = profile_levels,
+      drop = TRUE,
+      name = NULL
+    ) +
+    coord_cartesian(ylim = y_limits) +
+    labs(x = "Genomic bin", y = "Insulation score") +
+    guides(
+      color = guide_legend(nrow = 2, byrow = TRUE),
+      linetype = guide_legend(nrow = 2, byrow = TRUE)
+    ) +
+    theme_minimal(base_size = 11) +
+    theme(
+      legend.position = "top",
+      legend.text = element_text(size = 9),
+      legend.key.width = grid::unit(0.28, "in"),
+      legend.spacing.x = grid::unit(0.06, "in"),
+      legend.margin = margin(0, 0, 0, 0),
+      axis.title = element_text(size = 10),
+      axis.text = element_text(size = 9)
+    )
+}
+
+p_is_profile_chr1_rho005 <- plot_is_profile(1, 0.05, 1)
+p_is_profile_chr8_rho02 <- plot_is_profile(8, 0.2, 1)
+p_is_profile_chr1_rho05 <- plot_is_profile(1, 0.5, 1)
+
+save_plot(
+  p_is_profile_chr1_rho005,
+  "supp_simulation_IS_profile_chr1_rho0p05_cell1_261004",
+  width = 8.5,
+  height = 2.4
+)
+save_plot(
+  p_is_profile_chr8_rho02,
+  "supp_simulation_IS_profile_chr8_rho0p2_cell1_261004",
+  width = 8.5,
+  height = 2.4
+)
+save_plot(
+  p_is_profile_chr1_rho05,
+  "supp_simulation_IS_profile_chr1_rho0p5_cell1_261004",
+  width = 8.5,
+  height = 2.4
+)
+```
+
+# Supplementary simulation ARI heatmap
+
+This plotting block is adapted from
+`display_sim3_ten_chr_fasthigashi_rwr_manuscript_260703.Rmd`. It uses the
+saved ARI table and the same failed-output rule as the contact-map metrics.
+
+```{r supplementary-ari-heatmap}
+ari_method_levels <- c("Simulated (Raw)", method_levels)
+n_chr_expected <- n_distinct(all_models_unified$chr)
+
+ari_availability <- matrix_status %>%
+  filter(method_key %in% ari_method_levels) %>%
+  group_by(method_key, coverage_key) %>%
+  summarise(
+    n_available = sum(!failed_output),
+    .groups = "drop"
+  )
+
+ari_summary <- ari_df %>%
+  filter(as.character(model) != "Fast-Higashi") %>%
+  mutate(
+    method_key = normalize_method(model),
+    coverage_key = as.character(coverage)
+  ) %>%
+  filter(method_key %in% ari_method_levels) %>%
+  group_by(method_key, coverage_key) %>%
+  summarise(
+    n_nonmissing = sum(is.finite(ARI)),
+    mean_ari_raw = if_else(
+      n_nonmissing > 0,
+      mean(ARI[is.finite(ARI)]),
+      NA_real_
+    ),
+    .groups = "drop"
+  )
+
+ari_heat <- expand_grid(
+  method_key = ari_method_levels,
+  coverage_key = rho_levels
+) %>%
+  left_join(ari_availability, by = c("method_key", "coverage_key")) %>%
+  left_join(ari_summary, by = c("method_key", "coverage_key")) %>%
+  mutate(
+    n_available = replace_na(n_available, 0L),
+    complete_run = n_available == n_chr_expected,
+    mean_ari_clipped = if_else(
+      is.na(mean_ari_raw),
+      NA_real_,
+      pmax(mean_ari_raw, 0)
+    ),
+    zero_as_missing = method_key == "HiCImpute" &
+      !is.na(mean_ari_clipped) & mean_ari_clipped <= 0,
+    missing_for_plot = !complete_run | is.na(mean_ari_clipped) |
+      zero_as_missing,
+    mean_ari_plot = if_else(
+      missing_for_plot,
+      NA_real_,
+      mean_ari_clipped
+    ),
+    method = factor(method_key, levels = ari_method_levels),
+    coverage = factor(coverage_key, levels = rho_levels, ordered = TRUE)
+  )
+
+p_ari_heat <- ggplot(
+  ari_heat,
+  aes(x = coverage, y = method, fill = mean_ari_plot)
+) +
+  geom_tile(color = "white", linewidth = 0.35) +
+  scale_fill_gradientn(
+    colours = c("#f7fbff", "#c6dbef", "#6baed6", "#2171b5", "#08306b"),
+    limits = c(0, 1),
+    na.value = "grey60",
+    name = "Mean ARI"
+  ) +
+  labs(
+    x = expression(paste("Capture efficiency, ", rho)),
+    y = NULL,
+    title = "Mean ARI across capture efficiencies"
+  ) +
+  theme_classic(base_size = 11) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    plot.title = element_text(face = "bold", size = 12),
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9)
+  )
+
+save_plot(
+  p_ari_heat,
+  "supp_simulation_ARI_heatmap_rho_261004",
+  width = 5,
+  height = 4.3
+)
+```
+
+# Compact 3-by-3 chromosome 1 heatmap component
+
+The truth, sparse observation, and seven recovered maps occupy an equal-size
+3-by-3 grid. A compact horizontal intensity key is placed below the grid. Two
+scaling candidates are exported for visual review before the manuscript figure
+is assembled.
+
+```{r heatmap-data}
+heatmap_rows <- all_models_unified %>%
+  filter(
+    as.character(chr) == "1",
+    as.character(coverage) == "0.4"
+  ) %>%
+  mutate(model_display = normalize_method(model)) %>%
+  filter(model_display %in% c("Simulated (Raw)", method_levels)) %>%
+  group_by(model_display) %>%
+  slice(1) %>%
+  ungroup()
+
+heatmap_vectors <- setNames(
+  lapply(seq_len(nrow(heatmap_rows)), function(i) heatmap_rows$muS[[i]][, 1]),
+  heatmap_rows$model_display
+)
+heatmap_vectors <- c(
+  list("Truth" = true_by_chr[["1"]][, 1]),
+  heatmap_vectors
+)
+
+missing_heatmaps <- setdiff(heatmap_levels, names(heatmap_vectors))
+if (length(missing_heatmaps) > 0) {
+  stop("Missing heatmap methods: ", paste(missing_heatmaps, collapse = ", "))
+}
+heatmap_vectors <- heatmap_vectors[heatmap_levels]
+
+heatmap_denominator <- function(values, method, scale_mode) {
+  finite_positive <- values[is.finite(values) & values > 0]
+  if (length(finite_positive) == 0) return(1)
+
+  if (identical(scale_mode, "normalized")) {
+    denominator <- as.numeric(quantile(
+      finite_positive,
+      0.995,
+      na.rm = TRUE,
+      names = FALSE
+    ))
+  } else {
+    # Reproduce the copied 2026-01-24 plotting code: maxi = 3 for Truth and
+    # every method except scHiCluster, for which maxi = 0.1.
+    denominator <- if (identical(method, "scHiCluster")) 0.1 else 3
+  }
+
+  if (!is.finite(denominator) || denominator <= 0) {
+    denominator <- max(finite_positive, na.rm = TRUE)
+  }
+  denominator
+}
+
+make_heatmap_plot <- function(values, method, panel_index, scale_mode) {
+  contact_matrix <- matrix_long_to_matrix2D_offdiag(values)
+  denominator <- heatmap_denominator(values, method, scale_mode)
+  display_matrix <- pmin(pmax(contact_matrix / denominator, 0), 1)
+
+  # Build numeric coordinates explicitly. as.table() assigns letter-based
+  # dimension labels to an unnamed matrix, which become NA when coerced to
+  # integers and cause geom_raster() to remove every tile.
+  heatmap_df <- expand.grid(
+    Bin_j = seq_len(nrow(display_matrix)),
+    Bin_i = seq_len(ncol(display_matrix))
+  )
+  heatmap_df$Intensity <- as.vector(display_matrix)
+
+  ggplot(heatmap_df, aes(x = Bin_i, y = Bin_j, fill = Intensity)) +
+    geom_raster() +
+    scale_fill_gradientn(
+      colours = c(
+        "#0D0887", "#6A00A8", "#B12A90",
+        "#E16462", "#FCA636", "#F0F921"
+      ),
+      limits = c(0, 1),
+      oob = scales::squish,
+      na.value = "white",
+      guide = "none"
+    ) +
+    coord_fixed(expand = FALSE) +
+    scale_x_continuous(breaks = c(1, 50, 100), expand = c(0, 0)) +
+    scale_y_continuous(breaks = c(1, 50, 100), expand = c(0, 0)) +
+    labs(
+      title = method,
+      x = "Genomic bin",
+      y = "Genomic bin"
+    ) +
+    theme_classic(base_size = 8) +
+    theme(
+      plot.title = element_text(hjust = 0.5, face = "bold", size = 7.5),
+      axis.text.x = element_text(size = 5.2),
+      axis.text.y = element_text(size = 5.2),
+      axis.ticks = element_line(linewidth = 0.2),
+      axis.title.x = element_text(size = 5.8, margin = margin(t = 1.5)),
+      axis.title.y = element_text(size = 5.8, margin = margin(r = 1.5)),
+      # Extra side margins keep the endpoint tick label "100" inside each
+      # arranged-grob cell, including the right edge of the first column.
+      plot.margin = margin(1.5, 5, 2.5, 5)
+    )
+}
+
+make_heatmap_key_horizontal <- function(scale_mode) {
+  n_key_tiles <- 256
+  key_left <- 0.30
+  key_right <- 0.70
+  # Keep the complete key near the heatmap grid to minimize the blank band
+  # above it while preserving the key width and label spacing.
+  key_y <- 0.63
+  key_step <- (key_right - key_left) / n_key_tiles
+  key_df <- tibble(
+    Key_x = seq(
+      key_left + key_step / 2,
+      key_right - key_step / 2,
+      length.out = n_key_tiles
+    ),
+    Key_y = key_y,
+    Intensity = seq(0, 1, length.out = n_key_tiles)
+  )
+  key_labels <- tibble(
+    Key_x = c(key_left, (key_left + key_right) / 2, key_right),
+    Key_y = 0.40,
+    Label = c("0", "0.5", "1")
+  )
+
+  key_title <- if (identical(scale_mode, "normalized")) {
+    "Within-map normalized intensity"
+  } else {
+    "Display intensity"
+  }
+
+  ggplot(key_df, aes(x = Key_x, y = Key_y, fill = Intensity)) +
+    geom_tile(width = key_step * 1.01, height = 0.14) +
+    annotate(
+      "rect",
+      xmin = key_left,
+      xmax = key_right,
+      ymin = key_y - 0.07,
+      ymax = key_y + 0.07,
+      fill = NA,
+      color = "black",
+      linewidth = 0.2
+    ) +
+    geom_text(
+      data = key_labels,
+      aes(x = Key_x, y = Key_y, label = Label),
+      inherit.aes = FALSE,
+      hjust = 0.5,
+      size = 2.0
+    ) +
+    annotate(
+      "text",
+      x = 0.50,
+      y = 0.86,
+      label = key_title,
+      hjust = 0.5,
+      vjust = 0.5,
+      size = 2.05,
+      lineheight = 0.9
+    ) +
+    scale_fill_gradientn(
+      colours = c(
+        "#0D0887", "#6A00A8", "#B12A90",
+        "#E16462", "#FCA636", "#F0F921"
+      ),
+      limits = c(0, 1),
+      guide = "none"
+    ) +
+    scale_x_continuous(
+      limits = c(0, 1),
+      breaks = NULL,
+      expand = c(0, 0)
+    ) +
+    scale_y_continuous(
+      limits = c(0, 1),
+      breaks = NULL,
+      expand = c(0, 0)
+    ) +
+    labs(x = NULL, y = NULL) +
+    theme_void(base_size = 8) +
+    theme(
+      plot.margin = margin(0, 2, 2, 2)
+    )
+}
+
+build_heatmap_component <- function(scale_mode) {
+  heatmap_plots <- lapply(seq_along(heatmap_levels), function(i) {
+    method_i <- heatmap_levels[[i]]
+    make_heatmap_plot(
+      heatmap_vectors[[method_i]],
+      method_i,
+      panel_index = i,
+      scale_mode = scale_mode
+    )
+  })
+
+  heatmap_grid <- arrangeGrob(
+    grobs = heatmap_plots,
+    ncol = 3,
+    widths = c(1, 1, 1),
+    heights = c(1, 1, 1)
+  )
+  heatmap_key <- make_heatmap_key_horizontal(scale_mode)
+
+  arrangeGrob(
+    heatmap_grid,
+    heatmap_key,
+    ncol = 1,
+    heights = c(1, 0.11),
+    top = grid::textGrob(
+      "(a) Contact-map recovery",
+      gp = grid::gpar(fontsize = 8.5, fontface = "bold")
+    )
+  )
+}
+
+p_heatmaps_normalized <- build_heatmap_component("normalized")
+p_heatmaps_previous_scale <- build_heatmap_component("previous")
+
+save_plot(
+  p_heatmaps_normalized,
+  "main_simulation_heatmaps_chr1_rho0p4_cell1_normalized_261004",
+  width = 4.0,
+  height = 5.4
+)
+save_plot(
+  p_heatmaps_previous_scale,
+  "main_simulation_heatmaps_chr1_rho0p4_cell1_previous_scaling_261004",
+  width = 4.0,
+  height = 5.4
+)
+```
+
+# Output manifest
+
+```{r output-manifest}
+expected_basenames <- c(
+  "supp_simulation_SMSE_ten_windows_rho_261004",
+  "supp_simulation_SCC_ten_windows_rho_261004",
+  "supp_simulation_IS_ten_windows_rho_261004",
+  "supp_simulation_complete_ten_windows_rho_261004",
+  "supp_simulation_row_SMSE_ten_windows_rho_261004",
+  "supp_simulation_IS_SMSE_ten_windows_rho_261004",
+  "supp_simulation_IS_profile_chr1_rho0p05_cell1_261004",
+  "supp_simulation_IS_profile_chr8_rho0p2_cell1_261004",
+  "supp_simulation_IS_profile_chr1_rho0p5_cell1_261004",
+  "supp_simulation_ARI_heatmap_rho_261004",
+  "main_simulation_chr1_metrics_rho_261004",
+  "main_simulation_heatmaps_chr1_rho0p4_cell1_normalized_261004",
+  "main_simulation_heatmaps_chr1_rho0p4_cell1_previous_scaling_261004"
+)
+
+expected_files <- unlist(lapply(
+  expected_basenames,
+  function(x) file.path(output_dir, paste0(x, c(".png", ".pdf")))
+))
+
+missing_files <- expected_files[!file.exists(expected_files)]
+if (length(missing_files) > 0) {
+  warning("Missing expected figure files: ", paste(missing_files, collapse = ", "))
+}
+
+caption_note <- paste(
+  "Gaps indicate failed method runs or undefined metrics, not zero-valued",
+  "performance."
+)
+
+writeLines(
+  c(
+    "HiCBZIP simulation manuscript figure outputs, 2026-10-04",
+    "",
+    paste0("Input file: ", input_file),
+    paste0("Output directory: ", output_dir),
+    "",
+    "Expected files:",
+    paste0("- ", basename(expected_files)),
+    "- simulation_output_status_261004.csv",
+    "",
+    "Proposed caption note for missing values:",
+    caption_note
+  ),
+  con = file.path(output_dir, "README_outputs_261004.txt")
+)
+
+message("Simulation manuscript figures written to: ", output_dir)
+```

@@ -2,7 +2,7 @@
 
 This folder contains study-specific workflows for benchmark methods used in the HiCBZIP simulation study.
 
-The main simulation workflow in `simulation/` focuses on HiCBZIP method code and manuscript-level summaries. These scripts document how the benchmark outputs can be regenerated from the processed simulation inputs when needed.
+The main simulation workflow in `simulations/` focuses on HiCBZIP method code and manuscript-level summaries. These scripts document how the benchmark outputs can be regenerated from the processed simulation inputs when needed.
 
 ## Inputs
 

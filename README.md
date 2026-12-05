@@ -11,7 +11,7 @@ The repository is organized to help readers reproduce the main analyses from pro
 ## Repository Layout
 
 - `HiCBZIP/`: core HiCBZIP model code, including the empirical-Bayes implementation, Stan models, and imputation functions.
-- `simulation/`: scripts for the manuscript simulation study.
+- `simulations/`: scripts for the manuscript simulation study.
 - `real_data_NPC_chrX/`: scripts for the downsampled NPC chrX benchmark.
 - `real_data_SCORE_oocyte_zygote/`: scripts for the SCORE oocyte-to-zygote benchmark.
 - `benchmarks/`: provenance and command templates for external comparison methods.
@@ -31,10 +31,10 @@ The toy workflow can be run directly from the small example dataset included in 
 ## Main Entry Points
 
 - `examples/run_toy_all_HiCBZIP_variants.R`
-- `simulation/03_run_HiCBZIP_GB_NB_simulation.R`
-- `simulation/04_run_HiCBZIP_NGS_simulation.R`
-- `simulation/05_run_HiCBZIP_NM_simulation.R`
-- `simulation/06_prepare_simulation_manuscript_summaries.R`
+- `simulations/03_run_HiCBZIP_GB_NB_simulation.R`
+- `simulations/04_run_HiCBZIP_NGS_simulation.R`
+- `simulations/05_run_HiCBZIP_NM_simulation.R`
+- `simulations/06_prepare_simulation_manuscript_summaries.R`
 - `real_data_NPC_chrX/01_make_NPC_chrX_processed_input.R`
 - `real_data_NPC_chrX/02_run_HiCBZIP_GB_NB_NPC_chrX_all_coverage.R`
 - `real_data_NPC_chrX/03_run_HiCBZIP_NM_NPC_chrX_one_coverage.R`
@@ -45,6 +45,22 @@ The toy workflow can be run directly from the small example dataset included in 
 - `real_data_SCORE_oocyte_zygote/04_prepare_fixed150_depth_matched.R`
 - `real_data_SCORE_oocyte_zygote/05_run_fixed150_depth_matched_score.sh`
 - `real_data_SCORE_oocyte_zygote/06_summarize_fixed150_manuscript.Rmd`
+
+## Final Figure and Diagnostic Workflows
+
+The final plotting code stays in the existing study folders:
+
+| Manuscript figures | Workflow |
+| --- | --- |
+| Figure 2, S1-S4, S5a | `simulations/compare_sim3_ten_chr_261004.Rmd` |
+| Figure 3, S6 | `real_data_NPC_chrX/make_NPC_chrX_main_figure_261004.Rmd` |
+| Figure 4, S7 | `real_data_SCORE_oocyte_zygote/06_summarize_fixed150_manuscript.Rmd` |
+| Four theta diagnostic figures | `simulations/plot_theta_diagnostics.R` |
+
+Figure 1 is an author-prepared schematic. S5b is a typeset runtime table.
+Shared plotting helpers are in `_common/`. See the study READMEs for inputs
+and commands. The diagnostic plotter uses saved draws; diagnostic refitting
+scripts and duplicated models are not included.
 
 ## Required Inputs
 

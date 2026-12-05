@@ -101,4 +101,4 @@ for (src in source_files) {
   }
 }
 
-message("SCL input extraction complete. Next run simulation/01_run_scl_for_simulation.sh.")
+message("SCL input extraction complete. Next run simulations/01_run_scl_for_simulation.sh.")

@@ -19,21 +19,21 @@ Purpose: reproduce the biologically informed simulation across chromosome window
 Steps:
 
 1. To regenerate the processed simulation inputs from public raw data, place the three GSE130711 source indexed-contact files in `data/raw/simulation/Raw_Data/`: GSM3749700, GSM3750251, and GSM3751478.
-   - Run `simulation/00_prepare_simulation_source_contacts.R`.
-   - Run SCL using `simulation/01_run_scl_for_simulation.sh`.
-   - Run `simulation/02_generate_processed_simulation_inputs.R`.
+   - Run `simulations/00_prepare_simulation_source_contacts.R`.
+   - Run SCL using `simulations/01_run_scl_for_simulation.sh`.
+   - Run `simulations/02_generate_processed_simulation_inputs.R`.
 2. Alternatively, start from archived processed simulation inputs by placing the RData files in `data/processed/simulation/input/`.
    - Each file contains `true_muS`.
-3. Run `simulation/03_run_HiCBZIP_GB_NB_simulation.R`.
+3. Run `simulations/03_run_HiCBZIP_GB_NB_simulation.R`.
    - Generates `results/simulation/HiCBZIP_GB_NB/BZIP_N_GB_muS_allchr_allcov.rds`.
-4. Run `simulation/04_run_HiCBZIP_NGS_simulation.R`.
+4. Run `simulations/04_run_HiCBZIP_NGS_simulation.R`.
    - Generates one HiCBZIP-N(GS) CmdStan output per chromosome and coverage.
-5. Run `simulation/05_run_HiCBZIP_NM_simulation.R`.
+5. Run `simulations/05_run_HiCBZIP_NM_simulation.R`.
    - Generates one HiCBZIP-N(M) CmdStan output per chromosome and coverage.
 6. Place processed outputs for benchmark methods in `data/processed/simulation/`.
    - Examples: HiCImpute, scHiCluster, Higashi, Fast-Higashi.
-   - Study-specific benchmark-method workflows are provided in `simulation/benchmark_methods/`.
-7. Run `simulation/06_prepare_simulation_manuscript_summaries.R`.
+   - Study-specific benchmark-method workflows are provided in `simulations/benchmark_methods/`.
+7. Run `simulations/06_prepare_simulation_manuscript_summaries.R`.
    - Renders SMSE, SCC, insulation-score, clustering, and heatmap summary workflows.
 
 ## NPC chrX recovery study

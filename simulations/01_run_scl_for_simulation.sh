@@ -8,7 +8,7 @@ set -euo pipefail
 # matching 50 kb windows in the original manuscript workflow.
 #
 # Example:
-#   SCL_BIN=/path/to/scl bash simulation/01_run_scl_for_simulation.sh
+#   SCL_BIN=/path/to/scl bash simulations/01_run_scl_for_simulation.sh
 
 SCL_BIN="${SCL_BIN:-scl}"
 INPUT_ROOT="${HICBZIP_SIM_SCL_INPUT_DIR:-data/processed/simulation/scl_inputs}"
@@ -25,4 +25,4 @@ find "${INPUT_ROOT}" -type f -name "GSM*.txt" | sort | while read -r input_file;
   "${SCL_BIN}" -i "${input_file}" -o "${out_file}" -res "${RESOLUTION}"
 done
 
-echo "SCL runs complete. Next run simulation/02_generate_processed_simulation_inputs.R."
+echo "SCL runs complete. Next run simulations/02_generate_processed_simulation_inputs.R."

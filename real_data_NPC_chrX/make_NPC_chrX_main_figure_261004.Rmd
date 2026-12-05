@@ -1,0 +1,446 @@
+---
+title: "Downsampled population Hi-C manuscript figure"
+output: html_document
+date: "2026-10-04"
+---
+
+This plotting-only notebook regenerates the two recovery panels for the
+downsampled mouse NPC active-X population Hi-C benchmark. It retains both the
+downsampling-fraction and sparsity axes, preserves failed method runs as fixed
+blank slots, and does not overwrite the earlier plotting source.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, collapse = TRUE, message = FALSE, warning = FALSE)
+rm(list = ls())
+
+library(tidyverse)
+library(magrittr)
+library(ggplot2)
+library(gridExtra)
+
+root_dir <- Sys.getenv("HICBZIP_ROOT", unset = normalizePath("..", winslash = "/"))
+functions_file <- file.path(root_dir, "_common", "final_plotting_helpers.R")
+helper_file <- file.path(root_dir, "_common", "manuscript_figure_helpers.R")
+input_file <- Sys.getenv("HICBZIP_NPC_FIGURE_INPUT", unset = file.path(
+  root_dir, "data/processed/NPC_chrX/list_muS_unified_260614.RData"
+))
+output_dir <- Sys.getenv("HICBZIP_NPC_FIGURE_OUTPUT", unset = file.path(
+  root_dir, "results/NPC_chrX/manuscript_figures"
+))
+
+knitr::opts_knit$set(root.dir = root_dir)
+source(functions_file)
+source(helper_file)
+load(input_file)
+
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+```
+
+# Display settings
+
+```{r display-settings}
+method_levels <- c(
+  "HiCBZIP-GB(NB)",
+  "HiCBZIP-N(M)",
+  "HiCImpute",
+  "scHiCluster",
+  "Higashi",
+  "Fast-Higashi"
+)
+
+method_label_map <- c(
+  "Raw" = "Downsampled (Raw)",
+  "HiCBZIP-GB(NB)" = "HiCBZIP-GB(NB)",
+  "HiCBZIP-N(M)" = "HiCBZIP-N(M)",
+  "HiCImpute" = "HiCImpute",
+  "scHiCluster" = "scHiCluster",
+  "Higashi" = "Higashi",
+  "Fast-Higashi" = "Fast-Higashi"
+)
+rho_levels <- as.character(lambda_list)
+rho_axis_labels <- names(sparsity_list)
+if (is.null(rho_axis_labels) || length(rho_axis_labels) != length(rho_levels)) {
+  rho_axis_labels <- rho_levels
+}
+
+method_offsets <- setNames(
+  seq(-0.30, 0.30, length.out = length(method_levels)),
+  method_levels
+)
+box_width <- 0.085
+
+save_plot <- function(plot_object, filename, width, height, dpi = 600) {
+  ggsave(
+    filename = file.path(output_dir, paste0(filename, ".png")),
+    plot = plot_object,
+    width = width,
+    height = height,
+    dpi = dpi,
+    bg = "white",
+    limitsize = FALSE
+  )
+  ggsave(
+    filename = file.path(output_dir, paste0(filename, ".pdf")),
+    plot = plot_object,
+    width = width,
+    height = height,
+    bg = "white",
+    limitsize = FALSE
+  )
+}
+
+extract_legend <- function(plot_object) {
+  plot_grob <- ggplotGrob(plot_object)
+  guide_indices <- grep("^guide-box", plot_grob$layout$name)
+  for (guide_index in guide_indices) {
+    candidate <- plot_grob$grobs[[guide_index]]
+    if (!inherits(candidate, "zeroGrob")) return(candidate)
+  }
+  grid::nullGrob()
+}
+
+panel_theme <- function() {
+  manuscript_theme(base_size = 8) +
+    theme(
+      legend.position = "right",
+      legend.title = element_blank(),
+      legend.text = element_text(size = 7),
+      legend.key.width = grid::unit(0.16, "in"),
+      legend.key.height = grid::unit(0.14, "in"),
+      legend.box.margin = margin(0, 0, 0, 0),
+      legend.margin = margin(0, 0, 0, 0),
+      axis.title = element_text(size = 8),
+      axis.text = element_text(size = 7),
+      axis.text.x = element_text(size = 7, angle = 45, hjust = 1),
+      axis.text.x.top = element_text(
+        size = 7,
+        angle = 0,
+        hjust = 0.5,
+        vjust = 0.5
+      ),
+      axis.title.x.top = element_text(size = 8, margin = margin(b = 3)),
+      plot.title = element_text(
+        face = "bold",
+        size = 9,
+        hjust = 0,
+        margin = margin(b = 4)
+      )
+    )
+}
+
+apply_ordered_method_colors <- function(plot_object) {
+  plot_object +
+    scale_fill_manual(
+      values = manuscript_method_colors,
+      breaks = method_levels,
+      drop = TRUE
+    ) +
+    scale_color_manual(
+      values = manuscript_method_colors,
+      breaks = method_levels,
+      drop = TRUE
+    )
+}
+```
+
+# Failed-output status
+
+An absent matrix, a matrix without finite values, or an all-zero matrix is
+treated as a failed method run. Its metrics are displayed as blank slots rather
+than as zero-valued performance.
+
+```{r output-status}
+output_status <- tidyr::expand_grid(
+  Method = method_levels,
+  ld_key = rho_levels
+) %>%
+  mutate(
+    output_key = paste0(Method, ",ld=", ld_key),
+    failed_output = map_lgl(output_key, function(key_i) {
+      matrix_i <- list_muS_combine[[key_i]]
+      if (is.null(matrix_i)) return(TRUE)
+      finite_values <- as.numeric(matrix_i)
+      finite_values <- finite_values[is.finite(finite_values)]
+      length(finite_values) == 0 || all(finite_values == 0)
+    })
+  )
+
+write_csv(
+  output_status,
+  file.path(output_dir, "NPC_chrX_output_status_261004.csv")
+)
+```
+
+# Plotting tables
+
+```{r plotting-tables}
+scc_plot_data <- scc_muS %>%
+  mutate(
+    Method = recode(as.character(Method), !!!method_label_map),
+    ld_key = as.character(ld)
+  ) %>%
+  filter(Method %in% method_levels) %>%
+  left_join(
+    output_status %>% select(Method, ld_key, failed_output),
+    by = c("Method", "ld_key")
+  )
+
+is_plot_data <- IS_vector_plot2 %>%
+  mutate(
+    Method = recode(as.character(Method), !!!method_label_map),
+    ld_key = as.character(ld)
+  ) %>%
+  filter(Method %in% method_levels) %>%
+  left_join(
+    output_status %>% select(Method, ld_key, failed_output),
+    by = c("Method", "ld_key")
+  )
+
+if (any(is.na(scc_plot_data$failed_output))) {
+  stop("At least one SCC row could not be matched to a saved output matrix.")
+}
+if (any(is.na(is_plot_data$failed_output))) {
+  stop("At least one insulation-score row could not be matched to a saved output matrix.")
+}
+
+scc_plot_data <- scc_plot_data %>%
+  mutate(
+    SCC = if_else(failed_output, NA_real_, as.numeric(SCC)),
+    Method = factor(Method, levels = method_levels),
+    rho = factor(ld_key, levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(rho) + unname(method_offsets[as.character(Method)])
+  )
+
+is_plot_data <- is_plot_data %>%
+  mutate(
+    IS = if_else(failed_output, NA_real_, as.numeric(IS)),
+    Method = factor(Method, levels = method_levels),
+    rho = factor(ld_key, levels = rho_levels, ordered = TRUE),
+    x_position = as.numeric(rho) + unname(method_offsets[as.character(Method)])
+  )
+```
+
+# Recovery panels
+
+```{r recovery-panels, fig.width=10, fig.height=4.8}
+p_scc <- ggplot(
+  scc_plot_data,
+  aes(
+    x = x_position,
+    y = SCC,
+    fill = Method,
+    color = Method,
+    group = interaction(rho, Method, drop = TRUE)
+  )
+) +
+  geom_boxplot(
+    outlier.size = 0.30,
+    width = box_width,
+    linewidth = 0.32,
+    na.rm = TRUE
+  ) +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_axis_labels,
+    sec.axis = dup_axis(
+      breaks = seq_along(rho_levels),
+      labels = sparsity_labels,
+      name = "Sparsity"
+    )
+  ) +
+  labs(
+    x = expression(paste("Downsampling fraction, ", rho)),
+    y = "SCC",
+    title = "(a) SCC"
+  ) +
+  panel_theme() +
+  guides(
+    fill = guide_legend(ncol = 1, byrow = TRUE),
+    color = "none"
+  )
+p_scc <- apply_ordered_method_colors(p_scc)
+
+p_is <- ggplot(
+  is_plot_data,
+  aes(
+    x = x_position,
+    y = IS,
+    fill = Method,
+    color = Method,
+    group = interaction(rho, Method, drop = TRUE)
+  )
+) +
+  geom_boxplot(
+    outlier.size = 0.30,
+    width = box_width,
+    linewidth = 0.32,
+    na.rm = TRUE
+  ) +
+  scale_x_continuous(
+    breaks = seq_along(rho_levels),
+    labels = rho_axis_labels,
+    sec.axis = dup_axis(
+      breaks = seq_along(rho_levels),
+      labels = sparsity_labels,
+      name = "Sparsity"
+    )
+  ) +
+  labs(
+    x = expression(paste("Downsampling fraction, ", rho)),
+    y = "Insulation-score correlation",
+    title = "(b) Insulation-score correlation"
+  ) +
+  panel_theme() +
+  guides(
+    fill = guide_legend(ncol = 1, byrow = TRUE),
+    color = "none"
+  )
+p_is <- apply_ordered_method_colors(p_is)
+
+shared_legend <- extract_legend(p_scc)
+panel_row <- arrangeGrob(
+  p_scc + theme(legend.position = "none"),
+  p_is + theme(legend.position = "none"),
+  ncol = 2,
+  widths = c(1, 1)
+)
+
+p_real1_combined <- arrangeGrob(
+  panel_row,
+  shared_legend,
+  ncol = 2,
+  widths = c(1, 0.18)
+)
+
+p_real1_combined
+```
+
+# Supplementary contact-map comparison
+
+This block preserves the first-cell matrices and method-specific color limits
+used in the original supplementary contact-map figure. Only the scientific
+labels are updated.
+
+```{r supplementary-contact-maps, fig.width=12, fig.height=6}
+heatmap_rho <- "1e-02"
+heatmap_methods <- c("Raw", method_levels)
+first_cell_col <- 1
+K_display <- ncol(list_muS_combine[[1]])
+
+heatmap_df <- tibble(
+  method = c("Reference", heatmap_methods),
+  method_label = c(
+    "Reference",
+    unname(method_label_map[heatmap_methods])
+  ),
+  muS = c(
+    list(replicate(K_display, bulk)),
+    lapply(heatmap_methods, function(method_i) {
+      list_muS_combine[[paste0(method_i, ",ld=", heatmap_rho)]]
+    })
+  )
+) %>%
+  mutate(
+    q95 = map_dbl(muS, ~ quantile(.x, 0.95, na.rm = TRUE)),
+    maxi_plot = q95 * 2
+  )
+
+plot_first_cell_contact_maps <- function(heatmap_table) {
+  panel_title_size <- 12
+  axis_title_size <- 8
+  axis_text_size <- 8
+  top_title_size <- 16
+  tick_by <- 100
+
+  plots <- lapply(seq_len(nrow(heatmap_table)), function(i) {
+    model_i <- as.character(heatmap_table$method_label[[i]])
+    maxi_i <- heatmap_table$maxi_plot[[i]]
+    x <- matrix_long_to_matrix2D(
+      heatmap_table$muS[[i]][, first_cell_col]
+    )
+
+    mat_to_heatmap(x, maxi_i) +
+      theme_minimal() +
+      theme(
+        legend.position = "none",
+        plot.title = element_text(
+          size = panel_title_size,
+          hjust = 0.5
+        ),
+        axis.title = element_text(size = axis_title_size),
+        axis.text = element_text(size = axis_text_size),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank()
+      ) +
+      scale_y_continuous(breaks = seq(0, nrow(x), by = tick_by)) +
+      scale_x_continuous(breaks = seq(0, nrow(x), by = tick_by)) +
+      ggtitle(model_i)
+  })
+
+  arrangeGrob(
+    grobs = plots,
+    ncol = 4,
+    top = grid::textGrob(
+      label = bquote(
+        "Mouse NPC active X (250 kb), cell 1, " * rho ==
+          .(as.numeric(heatmap_rho))
+      ),
+      gp = grid::gpar(
+        fontsize = top_title_size,
+        fontface = "bold"
+      )
+    )
+  )
+}
+
+p_supp_contact_maps <- plot_first_cell_contact_maps(heatmap_df)
+p_supp_contact_maps
+```
+
+```{r save-outputs}
+save_plot(
+  p_scc,
+  "main_real1_scc_rho_sparsity_261004",
+  width = 5.0,
+  height = 4.25
+)
+save_plot(
+  p_is,
+  "main_real1_insulation_correlation_rho_sparsity_261004",
+  width = 5.0,
+  height = 4.25
+)
+save_plot(
+  p_real1_combined,
+  "main_real1_recovery_combined_rho_sparsity_261004",
+  width = 10.5,
+  height = 3.3
+)
+save_plot(
+  p_supp_contact_maps,
+  "supp_real1_contact_maps_chrX_rho0p01_cell1_261004",
+  width = 12,
+  height = 6
+)
+
+writeLines(
+  c(
+    "Downsampled population Hi-C manuscript figure outputs, 2026-10-04",
+    "",
+    paste0("Output directory: ", output_dir),
+    "",
+    "Expected files:",
+    "- main_real1_scc_rho_sparsity_261004.png/.pdf",
+    "- main_real1_insulation_correlation_rho_sparsity_261004.png/.pdf",
+    "- main_real1_recovery_combined_rho_sparsity_261004.png/.pdf",
+    "- supp_real1_contact_maps_chrX_rho0p01_cell1_261004.png/.pdf",
+    "- NPC_chrX_output_status_261004.csv",
+    "",
+    "Caption note:",
+    "Gaps indicate failed method runs or undefined metrics, not zero-valued performance."
+  ),
+  con = file.path(output_dir, "README_outputs_261004.txt")
+)
+
+message("NPC chrX manuscript figures written to: ", output_dir)
+```

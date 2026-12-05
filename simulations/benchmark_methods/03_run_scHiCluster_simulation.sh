@@ -7,8 +7,8 @@ RES="${2:-50000}"
 CHROM_SIZES="${3:-}"
 
 if [[ -z "${CHROM_SIZES}" ]]; then
-  echo "Usage: bash simulation/benchmark_methods/03_run_scHiCluster_simulation.sh <scHiCluster_input_root> <resolution_bp> <chrom_sizes_file>"
-  echo "Example: bash simulation/benchmark_methods/03_run_scHiCluster_simulation.sh results/simulation/benchmark_methods/inputs/scHiCluster 50000 /path/to/hg19.chrom.sizes.txt"
+  echo "Usage: bash simulations/benchmark_methods/03_run_scHiCluster_simulation.sh <scHiCluster_input_root> <resolution_bp> <chrom_sizes_file>"
+  echo "Example: bash simulations/benchmark_methods/03_run_scHiCluster_simulation.sh results/simulation/benchmark_methods/inputs/scHiCluster 50000 /path/to/hg19.chrom.sizes.txt"
   exit 1
 fi
 

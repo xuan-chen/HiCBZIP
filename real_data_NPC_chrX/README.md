@@ -34,3 +34,19 @@ HiCBZIP rerun path:
    - Outputs are written under `results/NPC_chrX/manuscript_summaries/` and `results/NPC_chrX/figures/`.
 
 The numbered scripts are the primary public entry points for this study. Detailed benchmark-method workflows are kept in `benchmark_methods/` for provenance and are not required when starting from the archived unified object.
+# Final Manuscript Plots
+
+After extracting the processed archive into the release root:
+
+```r
+Sys.setenv(HICBZIP_ROOT = normalizePath(".", winslash = "/"))
+rmarkdown::render("real_data_NPC_chrX/make_NPC_chrX_main_figure_261004.Rmd")
+```
+
+Requires `rmarkdown`, `tidyverse`, `magrittr`, and `gridExtra`. This loads
+`data/processed/NPC_chrX/list_muS_unified_260614.RData` and writes
+`results/NPC_chrX/manuscript_figures/`. Override these with
+`HICBZIP_NPC_FIGURE_INPUT` and `HICBZIP_NPC_FIGURE_OUTPUT`. The notebook
+produces Figure 3 and S6 without refitting models. Shared plotting helpers
+are in `_common/`.
+
